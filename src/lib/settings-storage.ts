@@ -21,6 +21,8 @@ const defaultSettings: AppSettings = {
   cacheInterval: 5, // in minutes
   releasesPerPage: 30, // GitHub API default
   parallelRepoFetches: defaultParallelRepoFetches,
+  defaultMonitorMode: "release",
+  globalWatchSince: undefined,
   releaseChannels: ["stable"],
   preReleaseSubChannels: allPreReleaseTypes,
   showAcknowledge: true,

@@ -1,10 +1,17 @@
+export type MonitorMode = "release" | "branch-commit";
+
 export type Repository = {
   id: string; // Should be in the format "owner/repo"
   url: string;
   lastSeenReleaseTag?: string;
+  monitorMode?: MonitorMode;
+  watchSince?: string;
+  defaultBranch?: string;
+  lastSeenCommitSha?: string;
   isNew?: boolean;
   etag?: string;
   latestRelease?: CachedRelease;
+  latestCommit?: CachedCommit;
   // New: Per-repository settings override
   // Empty arrays/undefined mean "use global setting"
   releaseChannels?: ReleaseChannel[];
@@ -36,6 +43,16 @@ export type CachedRelease = {
   body: string | null;
   created_at: string;
   published_at: string | null;
+  fetched_at?: string;
+};
+
+export type CachedCommit = {
+  sha: string;
+  html_url: string;
+  message: string;
+  committed_at: string;
+  author_name?: string;
+  branch: string;
   fetched_at?: string;
 };
 
@@ -159,6 +176,8 @@ export type AppSettings = {
   cacheInterval: number;
   releasesPerPage: number;
   parallelRepoFetches: number;
+  defaultMonitorMode: MonitorMode;
+  globalWatchSince?: string;
   releaseChannels: ReleaseChannel[];
   preReleaseSubChannels?: PreReleaseChannelType[];
   showAcknowledge?: boolean;
