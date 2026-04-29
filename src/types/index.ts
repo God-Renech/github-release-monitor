@@ -180,7 +180,7 @@ export type AppSettings = {
   cacheInterval: number;
   releasesPerPage: number;
   parallelRepoFetches: number;
-  defaultMonitorMode: MonitorMode;
+  defaultMonitorMode?: MonitorMode;
   globalWatchSince?: string;
   releaseChannels: ReleaseChannel[];
   preReleaseSubChannels?: PreReleaseChannelType[];

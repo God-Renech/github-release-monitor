@@ -56,6 +56,7 @@ import { cn } from "@/lib/utils";
 import type {
   AppriseFormat,
   AppSettings,
+  MonitorMode,
   PreReleaseChannelType,
   ReleaseChannel,
   Repository,
@@ -139,6 +140,8 @@ interface RepoSettingsDialogProps {
   repoId: string;
   currentRepoSettings?: Pick<
     Repository,
+    | "monitorMode"
+    | "watchSince"
     | "releaseChannels"
     | "preReleaseSubChannels"
     | "releasesPerPage"
@@ -168,12 +171,20 @@ export function RepoSettingsDialog({
   const includeRegexId = React.useId();
   const excludeRegexId = React.useId();
   const releasesPerPageId = React.useId();
+  const monitorModeId = React.useId();
+  const watchSinceId = React.useId();
   const appriseFormatId = React.useId();
   const appriseTagsId = React.useId();
   const prereleaseSubChannelBaseId = React.useId();
 
   const [channels, setChannels] = React.useState<ReleaseChannel[]>(
     currentRepoSettings?.releaseChannels ?? [],
+  );
+  const [monitorMode, setMonitorMode] = React.useState<MonitorMode | "">(
+    currentRepoSettings?.monitorMode ?? "",
+  );
+  const [watchSince, setWatchSince] = React.useState(
+    currentRepoSettings?.watchSince ?? "",
   );
   const [preReleaseSubChannels, setPreReleaseSubChannels] = React.useState<
     PreReleaseChannelType[] | undefined
@@ -222,6 +233,8 @@ export function RepoSettingsDialog({
     // transition: closed -> open
     if (!wasOpen && isOpen) {
       const initialSettings = {
+        monitorMode: currentRepoSettings?.monitorMode ?? undefined,
+        watchSince: currentRepoSettings?.watchSince ?? undefined,
         releaseChannels: currentRepoSettings?.releaseChannels ?? [],
         preReleaseSubChannels: currentRepoSettings?.preReleaseSubChannels,
         releasesPerPage: currentRepoSettings?.releasesPerPage ?? null,
@@ -231,6 +244,8 @@ export function RepoSettingsDialog({
         appriseFormat: currentRepoSettings?.appriseFormat ?? undefined,
       };
 
+      setMonitorMode(initialSettings.monitorMode ?? "");
+      setWatchSince(initialSettings.watchSince ?? "");
       setChannels(initialSettings.releaseChannels);
       setPreReleaseSubChannels(initialSettings.preReleaseSubChannels);
       setReleasesPerPage(initialSettings.releasesPerPage ?? "");
@@ -278,6 +293,8 @@ export function RepoSettingsDialog({
   const useGlobalAppriseFormat = appriseFormat === "";
 
   const isUsingAllGlobalSettings =
+    monitorMode === "" &&
+    watchSince.trim() === "" &&
     useGlobalChannels &&
     useGlobalReleasesPerPage &&
     useGlobalIncludeRegex &&
@@ -287,6 +304,8 @@ export function RepoSettingsDialog({
 
   const newSettings: Pick<
     Repository,
+    | "monitorMode"
+    | "watchSince"
     | "releaseChannels"
     | "preReleaseSubChannels"
     | "releasesPerPage"
@@ -306,6 +325,8 @@ export function RepoSettingsDialog({
     }
 
     return {
+      monitorMode: monitorMode || undefined,
+      watchSince: watchSince.trim() || undefined,
       releaseChannels: channels,
       preReleaseSubChannels: preReleaseSubChannels ?? [],
       releasesPerPage: finalReleasesPerPage,
@@ -316,6 +337,8 @@ export function RepoSettingsDialog({
     };
   }, [
     channels,
+    monitorMode,
+    watchSince,
     preReleaseSubChannels,
     releasesPerPage,
     includeRegex,
@@ -536,6 +559,8 @@ export function RepoSettingsDialog({
 
   const handleResetAll = () => {
     if (!isOnline) return;
+    setMonitorMode("");
+    setWatchSince("");
     setChannels([]);
     setPreReleaseSubChannels([]);
     setReleasesPerPage("");
@@ -595,6 +620,47 @@ export function RepoSettingsDialog({
         )}
 
         <div className="space-y-6 pt-2 max-h-[60vh] overflow-y-auto pr-2 -mr-4 pb-4">
+          <div className="space-y-4 p-4 border rounded-md">
+            <div className="space-y-2">
+              <Label htmlFor={monitorModeId}>{t("monitor_mode_label")}</Label>
+              <Select
+                value={monitorMode || "global"}
+                onValueChange={(value) =>
+                  setMonitorMode(
+                    (value === "global" ? "" : value) as MonitorMode | "",
+                  )
+                }
+                disabled={!isOnline}
+              >
+                <SelectTrigger id={monitorModeId}>
+                  <SelectValue placeholder={t("monitor_mode_option_global")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="global">
+                    {t("monitor_mode_option_global")}
+                  </SelectItem>
+                  <SelectItem value="release">
+                    {tGlobal("monitor_mode_release")}
+                  </SelectItem>
+                  <SelectItem value="branch-commit">
+                    {tGlobal("monitor_mode_branch_commit")}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor={watchSinceId}>{t("watch_since_label")}</Label>
+              <Input
+                id={watchSinceId}
+                type="datetime-local"
+                value={watchSince}
+                onChange={(e) => setWatchSince(e.target.value)}
+                disabled={!isOnline}
+              />
+            </div>
+          </div>
+
           <div className="space-y-4 p-4 border rounded-md">
             <div className="flex justify-between items-center">
               <h4 className="font-semibold text-base">

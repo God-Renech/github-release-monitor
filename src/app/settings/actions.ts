@@ -63,6 +63,12 @@ export async function updateSettingsAction(newSettings: AppSettings) {
         JSON.stringify(normArray(newSettings.preReleaseSubChannels));
       const rppChanged =
         currentSettings.releasesPerPage !== newSettings.releasesPerPage;
+      const monitorModeChanged =
+        (currentSettings.defaultMonitorMode ?? "release") !==
+        (newSettings.defaultMonitorMode ?? "release");
+      const watchSinceChanged =
+        (currentSettings.globalWatchSince ?? undefined) !==
+        (newSettings.globalWatchSince?.trim() || undefined);
 
       // Ensure refreshInterval is at least 1
       const sanitizedParallelRepoFetches = (() => {
@@ -78,6 +84,8 @@ export async function updateSettingsAction(newSettings: AppSettings) {
 
       const settingsToSave = {
         ...newSettings,
+        defaultMonitorMode: newSettings.defaultMonitorMode ?? "release",
+        globalWatchSince: newSettings.globalWatchSince?.trim() || undefined,
         refreshInterval: Math.max(1, newSettings.refreshInterval),
         cacheInterval: Math.max(0, newSettings.cacheInterval),
         parallelRepoFetches: sanitizedParallelRepoFetches,
@@ -134,6 +142,16 @@ export async function updateSettingsAction(newSettings: AppSettings) {
         oldS.parallelRepoFetches,
         newS.parallelRepoFetches,
       );
+      pushValueChange(
+        "defaultMonitorMode",
+        oldS.defaultMonitorMode,
+        newS.defaultMonitorMode,
+      );
+      pushValueChange(
+        "globalWatchSince",
+        oldS.globalWatchSince,
+        newS.globalWatchSince,
+      );
       pushArrayChange(
         "releaseChannels",
         oldS.releaseChannels,
@@ -161,7 +179,14 @@ export async function updateSettingsAction(newSettings: AppSettings) {
       pushValueChange("appriseFormat", oldS.appriseFormat, newS.appriseFormat);
 
       // If regex changed globally, clear ETags so next fetch doesn't short-circuit on 304
-      if (regexChanged || channelsChanged || preSubsChanged || rppChanged) {
+      if (
+        regexChanged ||
+        channelsChanged ||
+        preSubsChanged ||
+        rppChanged ||
+        monitorModeChanged ||
+        watchSinceChanged
+      ) {
         const allRepos = await getRepositories();
         const cleared = allRepos.map((repository) => ({
           ...repository,
@@ -173,6 +198,8 @@ export async function updateSettingsAction(newSettings: AppSettings) {
         if (channelsChanged) reasons.push("releaseChannelsChanged");
         if (preSubsChanged) reasons.push("preReleaseSubChannelsChanged");
         if (rppChanged) reasons.push("releasesPerPageChanged");
+        if (monitorModeChanged) reasons.push("defaultMonitorModeChanged");
+        if (watchSinceChanged) reasons.push("globalWatchSinceChanged");
         logger
           .withScope("Settings")
           .info(
@@ -192,7 +219,14 @@ export async function updateSettingsAction(newSettings: AppSettings) {
       }
 
       // Only trigger refresh if filter/pagination settings changed (not UI or Apprise settings)
-      if (regexChanged || channelsChanged || preSubsChanged || rppChanged) {
+      if (
+        regexChanged ||
+        channelsChanged ||
+        preSubsChanged ||
+        rppChanged ||
+        monitorModeChanged ||
+        watchSinceChanged
+      ) {
         logger
           .withScope("Settings")
           .info("Filter/API settings changed - triggering repository refresh");

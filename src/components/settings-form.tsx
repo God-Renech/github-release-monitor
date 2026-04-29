@@ -53,6 +53,7 @@ import type {
   AppriseFormat,
   AppSettings,
   Locale,
+  MonitorMode,
   PreReleaseChannelType,
   ReleaseChannel,
   TimeFormat,
@@ -162,6 +163,8 @@ export function SettingsForm({
       languageSelect: `${baseId}-language`,
       showAcknowledge: `${baseId}-show-acknowledge`,
       showMarkAsNew: `${baseId}-show-mark-new`,
+      defaultMonitorMode: `${baseId}-default-monitor-mode`,
+      globalWatchSince: `${baseId}-global-watch-since`,
       stable: `${baseId}-stable`,
       prerelease: `${baseId}-prerelease`,
       draft: `${baseId}-draft`,
@@ -186,6 +189,13 @@ export function SettingsForm({
     currentSettings.timeFormat,
   );
   const [locale, setLocale] = React.useState<Locale>(currentSettings.locale);
+  const [defaultMonitorMode, setDefaultMonitorMode] =
+    React.useState<MonitorMode>(
+      currentSettings.defaultMonitorMode ?? "release",
+    );
+  const [globalWatchSince, setGlobalWatchSince] = React.useState(
+    currentSettings.globalWatchSince ?? "",
+  );
   const [releasesPerPage, setReleasesPerPage] = React.useState(
     String(currentSettings.releasesPerPage || 30),
   );
@@ -287,6 +297,8 @@ export function SettingsForm({
     return {
       timeFormat,
       locale,
+      defaultMonitorMode,
+      globalWatchSince: globalWatchSince.trim() || undefined,
       refreshInterval: totalMinutes,
       cacheInterval: totalCacheMinutes,
       releasesPerPage: parseInt(releasesPerPage, 10) || 30,
@@ -317,6 +329,8 @@ export function SettingsForm({
     parallelRepoFetches,
     timeFormat,
     locale,
+    defaultMonitorMode,
+    globalWatchSince,
     channels,
     preReleaseSubChannels,
     showAcknowledge,
@@ -909,6 +923,44 @@ export function SettingsForm({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
+            <div className="space-y-2">
+              <Label htmlFor={ids.defaultMonitorMode}>
+                {t("default_monitor_mode_label")}
+              </Label>
+              <Select
+                value={defaultMonitorMode}
+                onValueChange={(value) =>
+                  setDefaultMonitorMode(value as MonitorMode)
+                }
+                disabled={saveStatus === "saving" || !isOnline}
+              >
+                <SelectTrigger id={ids.defaultMonitorMode}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="release">
+                    {t("monitor_mode_release")}
+                  </SelectItem>
+                  <SelectItem value="branch-commit">
+                    {t("monitor_mode_branch_commit")}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor={ids.globalWatchSince}>
+                {t("global_watch_since_label")}
+              </Label>
+              <Input
+                id={ids.globalWatchSince}
+                type="datetime-local"
+                value={globalWatchSince}
+                onChange={(e) => setGlobalWatchSince(e.target.value)}
+                disabled={saveStatus === "saving" || !isOnline}
+              />
+            </div>
+
             <div>
               <Label>{t("refresh_interval_title")}</Label>
               <div className="grid grid-cols-3 gap-4 mt-2">

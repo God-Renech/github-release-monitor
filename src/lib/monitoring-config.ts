@@ -4,7 +4,7 @@ export function getEffectiveMonitorMode(
   repository: Repository,
   settings: AppSettings,
 ): MonitorMode {
-  return repository.monitorMode ?? settings.defaultMonitorMode;
+  return repository.monitorMode ?? settings.defaultMonitorMode ?? "release";
 }
 
 export function isCommitMode(mode: MonitorMode): boolean {
