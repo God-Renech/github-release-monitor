@@ -69,8 +69,14 @@ export function HomePageClient({
   const sortedReleases = React.useMemo(
     () =>
       [...releases].sort((a, b) => {
-        const dateA = a.release?.published_at || a.release?.created_at;
-        const dateB = b.release?.published_at || b.release?.created_at;
+        const dateA =
+          a.release?.published_at ||
+          a.release?.created_at ||
+          a.latestCommit?.committed_at;
+        const dateB =
+          b.release?.published_at ||
+          b.release?.created_at ||
+          b.latestCommit?.committed_at;
 
         if (!dateA) return 1;
         if (!dateB) return -1;

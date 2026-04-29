@@ -109,7 +109,7 @@ export function ReleaseCard({ enrichedRelease, settings }: ReleaseCardProps) {
   const tActions = useTranslations("Actions");
   const locale = useLocale();
   const { toast } = useToast();
-  const { repoId, repoUrl, release, error, isNew, repoSettings } =
+  const { mode, repoId, repoUrl, release, latestCommit, error, isNew, repoSettings } =
     enrichedRelease;
   const { isOnline } = useNetworkStatus();
 
@@ -137,8 +137,10 @@ export function ReleaseCard({ enrichedRelease, settings }: ReleaseCardProps) {
 
     const updateTimes = () => {
       // Update release time ago
-      if (release?.created_at) {
-        const dateToUse = release.published_at || release.created_at;
+      const releaseDate = release?.published_at || release?.created_at;
+      const commitDate = latestCommit?.committed_at;
+      const dateToUse = releaseDate || commitDate;
+      if (dateToUse) {
         setTimeAgo(
           formatDistanceToNowStrict(new Date(dateToUse), {
             addSuffix: true,
@@ -147,12 +149,15 @@ export function ReleaseCard({ enrichedRelease, settings }: ReleaseCardProps) {
         );
       }
       // Update checked time ago
-      if (release?.fetched_at) {
+      if (release?.fetched_at || latestCommit?.fetched_at) {
         setCheckedAgo(
-          formatDistanceToNowStrict(new Date(release.fetched_at), {
+          formatDistanceToNowStrict(
+            new Date(release?.fetched_at || latestCommit?.fetched_at || dateToUse),
+            {
             addSuffix: true,
             locale: locale === "de" ? de : undefined,
-          }),
+            },
+          ),
         );
       }
     };
@@ -166,7 +171,7 @@ export function ReleaseCard({ enrichedRelease, settings }: ReleaseCardProps) {
         clearInterval(intervalId);
       }
     };
-  }, [release, locale]);
+  }, [release, latestCommit, locale]);
   const handleRemove = () => {
     startRemoveTransition(async () => {
       try {
@@ -237,6 +242,8 @@ export function ReleaseCard({ enrichedRelease, settings }: ReleaseCardProps) {
   };
 
   const repoHasCustomSettings =
+    repoSettings?.monitorMode ||
+    repoSettings?.watchSince ||
     (repoSettings?.releaseChannels &&
       repoSettings.releaseChannels.length > 0) ||
     (repoSettings?.preReleaseSubChannels &&
@@ -360,6 +367,71 @@ export function ReleaseCard({ enrichedRelease, settings }: ReleaseCardProps) {
               </AlertDialogContent>
             </AlertDialog>
           </CardFooter>
+        </Card>
+      </>
+    );
+  }
+
+  if (mode === "branch-commit" && latestCommit) {
+    const showAcknowledgeFeature = settings.showAcknowledge ?? true;
+
+    return (
+      <>
+        <RepoSettingsDialog
+          isOpen={isSettingsOpen}
+          setIsOpen={setIsSettingsOpen}
+          repoId={repoId}
+          currentRepoSettings={repoSettings}
+          globalSettings={settings}
+        />
+        <Card
+          className={cn(
+            "flex flex-col transition-all",
+            isNew &&
+              showAcknowledgeFeature &&
+              "border-primary ring-2 ring-primary ring-offset-2 ring-offset-background",
+          )}
+        >
+          <CardHeader>
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <CardTitle className="break-words font-semibold text-xl">
+                  <a
+                    href={latestCommit.html_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:underline"
+                  >
+                    {latestCommit.message}
+                  </a>
+                </CardTitle>
+                <a
+                  href={repoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-sm text-muted-foreground hover:underline break-all"
+                >
+                  {repoId}
+                </a>
+              </div>
+              <div className="flex flex-col items-end gap-1.5 shrink-0">
+                <Badge variant="secondary" className="px-3 py-1 text-base">
+                  {latestCommit.sha.slice(0, 7)}
+                </Badge>
+                {repoHasCustomSettings && (
+                  <Badge variant="outline" className="border-accent text-accent">
+                    {t("custom_settings_badge")}
+                  </Badge>
+                )}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm text-muted-foreground">
+            <p>Branch: {latestCommit.branch}</p>
+            <p>Author: {latestCommit.author_name ?? "Unknown"}</p>
+            {timeAgo && <p>{timeAgo}</p>}
+            {checkedAgo && <p>Checked {checkedAgo}</p>}
+          </CardContent>
         </Card>
       </>
     );

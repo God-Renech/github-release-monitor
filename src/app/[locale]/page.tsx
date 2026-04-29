@@ -53,9 +53,13 @@ export default async function HomePage({
         return {
           repoId: repo.id,
           repoUrl: repo.url,
+          mode: repo.monitorMode ?? settings.defaultMonitorMode ?? "release",
           release: reconstructedRelease,
+          latestCommit: repo.latestCommit,
           isNew: repo.isNew,
           repoSettings: {
+            monitorMode: repo.monitorMode,
+            watchSince: repo.watchSince,
             releaseChannels: repo.releaseChannels,
             preReleaseSubChannels: repo.preReleaseSubChannels,
             releasesPerPage: repo.releasesPerPage,
@@ -78,6 +82,7 @@ export default async function HomePage({
       locale: "en",
       refreshInterval: 10,
       cacheInterval: 5,
+      defaultMonitorMode: "release",
       releaseChannels: ["stable"],
       showAcknowledge: true,
       releasesPerPage: 30,
