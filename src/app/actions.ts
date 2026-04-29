@@ -8,6 +8,11 @@ import { isRetryableFetchError } from "@/lib/fetch-retry";
 import { getJobStatus, type JobStatus, setJobStatus } from "@/lib/job-store";
 import { logger } from "@/lib/logger";
 import {
+  getEffectiveMonitorMode,
+  getEffectiveWatchSince,
+} from "@/lib/monitoring-config";
+import {
+  sendCommitNotification,
   sendNotification,
   sendTestAppriseNotification,
 } from "@/lib/notifications";
@@ -19,6 +24,7 @@ import { runApplicationUpdateCheck } from "@/lib/update-check";
 import type {
   AppriseStatus,
   AppSettings,
+  CachedCommit,
   CachedRelease,
   EnrichedRelease,
   FetchError,
@@ -188,6 +194,44 @@ function toCachedRelease(release: GithubRelease): CachedRelease {
     published_at: release.published_at,
     fetched_at: release.fetched_at,
   };
+}
+
+type GithubCommit = {
+  sha: string;
+  html_url: string;
+  commit: {
+    message: string;
+    author: {
+      name: string;
+      date: string;
+    };
+  };
+};
+
+function toCachedCommit(branch: string, commit: GithubCommit): CachedCommit {
+  return {
+    sha: commit.sha,
+    html_url: commit.html_url,
+    message: commit.commit.message,
+    committed_at: commit.commit.author.date,
+    author_name: commit.commit.author.name,
+    branch,
+    fetched_at: new Date().toISOString(),
+  };
+}
+
+function getGitHubHeaders(): HeadersInit {
+  const headers: HeadersInit = {
+    Accept: "application/vnd.github.v3+json",
+    "User-Agent": "GitHubReleaseMonitorApp",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+
+  if (process.env.GITHUB_ACCESS_TOKEN) {
+    headers.Authorization = `token ${process.env.GITHUB_ACCESS_TOKEN}`;
+  }
+
+  return headers;
 }
 
 // This constant holds the non-translatable part of the test data.
@@ -693,10 +737,73 @@ async function fetchLatestRelease(
       latestRelease.fetched_at = new Date().toISOString();
     }
 
-    return { release: latestRelease, error: null, newEtag };
+  return { release: latestRelease, error: null, newEtag };
   } catch (error) {
     log.error(`Failed to fetch releases for ${owner}/${repo}:`, error);
     return { release: null, error: { type: "api_error" } };
+  }
+}
+
+async function getLatestCommitForRepo(
+  repo: Repository,
+): Promise<{
+  commit?: CachedCommit;
+  defaultBranch?: string;
+  error?: FetchError;
+}> {
+  const parsed = parseGitHubUrl(repo.url);
+  if (!parsed) {
+    return { error: { type: "invalid_url" } };
+  }
+
+  const repoApiUrl = `https://api.github.com/repos/${parsed.owner}/${parsed.repo}`;
+  const headers = getGitHubHeaders();
+
+  try {
+    const {
+      response: repoResponse,
+      data: repoData,
+    } = await fetchJsonResponseWithRetry<{ default_branch?: string }>(
+      repoApiUrl,
+      { headers, cache: "no-store" },
+      { description: `GitHub repository metadata for ${repo.id}` },
+    );
+
+    if (!repoResponse.ok) {
+      return {
+        error: { type: repoResponse.status === 404 ? "repo_not_found" : "api_error" },
+      };
+    }
+
+    const defaultBranch = repoData?.default_branch;
+    if (!defaultBranch) {
+      return { error: { type: "api_error" } };
+    }
+
+    const {
+      response: commitsResponse,
+      data: commits,
+    } = await fetchJsonResponseWithRetry<GithubCommit[]>(
+      `${repoApiUrl}/commits?sha=${encodeURIComponent(defaultBranch)}&per_page=1`,
+      { headers, cache: "no-store" },
+      { description: `GitHub commits for ${repo.id} (${defaultBranch})` },
+    );
+
+    if (!commitsResponse.ok) {
+      return { error: { type: "api_error" } };
+    }
+
+    if (!commits || commits.length === 0) {
+      return { error: { type: "no_releases_found" } };
+    }
+
+    return {
+      defaultBranch,
+      commit: toCachedCommit(defaultBranch, commits[0]),
+    };
+  } catch (error) {
+    log.error(`Failed to fetch latest commit for ${repo.id}:`, error);
+    return { error: { type: "api_error" } };
   }
 }
 
@@ -785,18 +892,22 @@ export async function getLatestReleasesForRepos(
   const buildEnrichedRelease = async (
     repo: Repository,
   ): Promise<EnrichedRelease> => {
+    const monitorMode = getEffectiveMonitorMode(repo, settings);
     const parsed = parseGitHubUrl(repo.url);
     if (!parsed) {
       log.warn(`Skipping invalid GitHub URL for repoId=${repo.id}`);
       return {
         repoId: repo.id,
         repoUrl: repo.url,
+        mode: monitorMode,
         error: { type: "invalid_url" },
         isNew: repo.isNew,
       };
     }
 
     const repoSettings = {
+      monitorMode: repo.monitorMode,
+      watchSince: repo.watchSince,
       releaseChannels: repo.releaseChannels,
       preReleaseSubChannels: repo.preReleaseSubChannels,
       releasesPerPage: repo.releasesPerPage,
@@ -806,6 +917,20 @@ export async function getLatestReleasesForRepos(
       appriseFormat: repo.appriseFormat,
       etag: repo.etag,
     };
+
+    if (monitorMode === "branch-commit") {
+      const { commit, defaultBranch, error } = await getLatestCommitForRepo(repo);
+      return {
+        repoId: repo.id,
+        repoUrl: repo.url,
+        mode: monitorMode,
+        latestCommit: commit,
+        error,
+        isNew: repo.isNew,
+        repoSettings,
+        newEtag: repo.etag,
+      };
+    }
 
     const {
       release: latestRelease,
@@ -838,6 +963,7 @@ export async function getLatestReleasesForRepos(
       return {
         repoId: repo.id,
         repoUrl: repo.url,
+        mode: monitorMode,
         release: reconstructedRelease,
         error: error,
         isNew: repo.isNew,
@@ -850,6 +976,7 @@ export async function getLatestReleasesForRepos(
       return {
         repoId: repo.id,
         repoUrl: repo.url,
+        mode: monitorMode,
         error: error,
         isNew: repo.isNew,
         repoSettings: repoSettings,
@@ -861,6 +988,7 @@ export async function getLatestReleasesForRepos(
       return {
         repoId: repo.id,
         repoUrl: repo.url,
+        mode: monitorMode,
         error: { type: "api_error" },
         isNew: repo.isNew,
         repoSettings: repoSettings,
@@ -871,6 +999,7 @@ export async function getLatestReleasesForRepos(
     return {
       repoId: repo.id,
       repoUrl: repo.url,
+      mode: monitorMode,
       release: latestRelease,
       isNew: repo.isNew,
       repoSettings: repoSettings,
@@ -1158,7 +1287,13 @@ export async function refreshMultipleRepositoriesAction(
       const updatedRepos = allRepos.map((repo) => {
         const enriched = enrichedMap.get(repo.id);
         if (enriched) {
-          if (enriched.release) {
+          if (enriched.mode === "branch-commit" && enriched.latestCommit) {
+            repo.latestCommit = enriched.latestCommit;
+            repo.defaultBranch = enriched.latestCommit.branch;
+            if (!repo.lastSeenCommitSha) {
+              repo.lastSeenCommitSha = enriched.latestCommit.sha;
+            }
+          } else if (enriched.release) {
             const isVirtual = enriched.release.id === 0;
             const newCached = toCachedRelease(enriched.release);
             // Avoid overwriting existing real release data with virtual (tag-fallback) data
@@ -1309,6 +1444,58 @@ async function _checkForNewReleasesUnscheduled(options?: {
       repoWasUpdated = true;
     }
 
+    if (enrichedRelease.mode === "branch-commit" && enrichedRelease.latestCommit) {
+      repo.latestCommit = enrichedRelease.latestCommit;
+
+      const effectiveWatchSince = getEffectiveWatchSince(repo, settings);
+      const firstFetch = !repo.lastSeenCommitSha;
+      const isAfterWatchSince =
+        !!effectiveWatchSince &&
+        new Date(enrichedRelease.latestCommit.committed_at).getTime() >
+          new Date(effectiveWatchSince).getTime();
+      const isNewCommit =
+        !!repo.lastSeenCommitSha &&
+        repo.lastSeenCommitSha !== enrichedRelease.latestCommit.sha &&
+        isAfterWatchSince;
+
+      if (firstFetch) {
+        log.info(
+          `First commit fetch for ${repo.id}, setting initial commit SHA to ${enrichedRelease.latestCommit.sha}. No notification will be sent.`,
+        );
+        repo.lastSeenCommitSha = enrichedRelease.latestCommit.sha;
+        repo.defaultBranch = enrichedRelease.latestCommit.branch;
+        repo.isNew = false;
+        repoWasUpdated = true;
+      } else if (isNewCommit) {
+        log.info(
+          `New commit detected for ${repo.id}: ${enrichedRelease.latestCommit.sha} (previously ${repo.lastSeenCommitSha})`,
+        );
+        repo.lastSeenCommitSha = enrichedRelease.latestCommit.sha;
+        repo.defaultBranch = enrichedRelease.latestCommit.branch;
+        repo.isNew = settings.showAcknowledge ?? true;
+        repoWasUpdated = true;
+
+        try {
+          await sendCommitNotification(
+            repo,
+            enrichedRelease.latestCommit,
+            effectiveLocale,
+            settings,
+          );
+          notificationsSent++;
+        } catch (error: unknown) {
+          const message =
+            error instanceof Error ? error.message : String(error ?? "unknown");
+          log.error(
+            `Failed to send commit notification for ${repo.id}. The commit SHA HAS been updated to prevent repeated failures for the same commit. Error: ${message}`,
+            error instanceof Error ? error : undefined,
+          );
+        }
+      } else {
+        repo.defaultBranch = enrichedRelease.latestCommit.branch;
+        repoWasUpdated = true;
+      }
+    } else
     if (enrichedRelease.release) {
       const isVirtual = enrichedRelease.release.id === 0; // tag-fallback or reconstructed data
       const newCachedRelease = toCachedRelease(enrichedRelease.release);

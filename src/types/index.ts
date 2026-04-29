@@ -70,11 +70,15 @@ export type FetchError = {
 export type EnrichedRelease = {
   repoId: string;
   repoUrl: string;
+  mode?: MonitorMode;
   release?: GithubRelease;
+  latestCommit?: CachedCommit;
   error?: FetchError;
   isNew?: boolean;
   newEtag?: string;
   repoSettings?: {
+    monitorMode?: MonitorMode;
+    watchSince?: string;
     releaseChannels?: ReleaseChannel[];
     preReleaseSubChannels?: PreReleaseChannelType[];
     releasesPerPage?: number | null;

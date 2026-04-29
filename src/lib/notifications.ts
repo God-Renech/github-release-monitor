@@ -5,6 +5,7 @@ import { logger } from "@/lib/logger";
 import type {
   AppriseFormat,
   AppSettings,
+  CachedCommit,
   GithubRelease,
   Repository,
 } from "@/types";
@@ -212,6 +213,46 @@ async function sendAppriseNotification(
         error instanceof Error ? error : undefined,
       );
     throw error instanceof Error ? error : new Error(message);
+  }
+}
+
+export async function sendCommitNotification(
+  repository: Repository,
+  commit: CachedCommit,
+  _locale: string,
+  _settings: AppSettings,
+) {
+  const { APPRISE_URL } = process.env;
+  if (!APPRISE_URL) return;
+
+  const normalizedAppriseUrl = APPRISE_URL.replace(/\/+$/, "");
+  const notifyUrl = /\/notify(\/|$)/.test(normalizedAppriseUrl)
+    ? normalizedAppriseUrl
+    : `${normalizedAppriseUrl}/notify`;
+
+  const title = `New commit detected for ${repository.id}`;
+  const body = `${commit.message}\n\nBranch: ${commit.branch}\nCommit: ${commit.sha}\nURL: ${commit.html_url}`;
+
+  const response = await fetch(notifyUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      title,
+      body,
+      format: "text",
+    }),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    logger
+      .withScope("Notifications")
+      .error(
+        `Commit notification for ${repository.id} failed with status ${response.status}: ${errorBody}`,
+      );
+    throw new Error("Commit notification failed.");
   }
 }
 
